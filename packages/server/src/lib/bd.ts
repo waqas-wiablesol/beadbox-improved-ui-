@@ -889,6 +889,15 @@ export async function updateSpecId(
   await bdExecRaw(buildUpdateArgs(id, "--spec-id", specId), options)
 }
 
+// Update bead external reference (empty clears it)
+export async function updateExternalRef(
+  id: string,
+  externalRef: string,
+  options: BdOptions = {},
+): Promise<void> {
+  await bdExecRaw(buildUpdateArgs(id, "--external-ref", externalRef), options)
+}
+
 // Update bead title
 export async function updateTitle(
   id: string,
@@ -918,7 +927,20 @@ export async function updateTextField(
     acceptanceCriteria: "--acceptance",
     notes: "--notes",
   } as const
-  await bdExecRaw(buildUpdateArgs(id, flags[field], value), options)
+  const args = buildUpdateArgs(id, flags[field], value)
+  try {
+    await bdExecRaw(args, options)
+  } catch (error) {
+    // Newer bd refuses to replace or empty existing notes without an extra
+    // flag, which older bd does not know. Add it only when bd asks for it.
+    const message = `${(error as { stderr?: string }).stderr ?? ""} ${String(error)}`
+    if (field !== "notes") throw error
+    if (!value && message.includes("use --clear-notes")) {
+      await bdExecRaw(["update", assertSafeBeadId(id), "--clear-notes"], options)
+    } else if (value && message.includes("use --force to overwrite")) {
+      await bdExecRaw([...args, "--force"], options)
+    } else throw error
+  }
 }
 
 // Create a bead and return its ID.
@@ -1140,6 +1162,15 @@ export async function listDependencies(
 // List dependents for a bead (beads that depend on this bead)
 export async function listDependents(id: string, options: BdOptions = {}): Promise<BdDependency[]> {
   return bdExec<BdDependency[]>(["dep", "list", assertSafeBeadId(id), "--direction=up"], options)
+}
+
+// Make issueId depend on dependsOnId ("blocked by")
+export async function addDependency(
+  issueId: string,
+  dependsOnId: string,
+  options: BdOptions = {},
+): Promise<void> {
+  await bdExecRaw(["dep", "add", ...assertSafeBeadIds([issueId, dependsOnId])], options)
 }
 
 // Remove a dependency between two beads

@@ -15,9 +15,11 @@ import { basename, dirname, extname, isAbsolute, relative, resolve } from "path"
 import {
   type BdOptions,
   addComment as bdAddComment,
+  addDependency as bdAddDependency,
   addLabel as bdAddLabel,
   closeBead as bdCloseBead,
   createBead as bdCreateBead,
+  listBeads as bdListBeads,
   listEpics as bdListEpics,
   deleteBead as bdDeleteBead,
   deleteComment as bdDeleteComment,
@@ -34,6 +36,7 @@ import {
   updateDesign as bdUpdateDesign,
   updateDue as bdUpdateDue,
   updateEstimate as bdUpdateEstimate,
+  updateExternalRef as bdUpdateExternalRef,
   updateParent as bdUpdateParent,
   updatePriority as bdUpdatePriority,
   updateSpecId as bdUpdateSpecId,
@@ -43,6 +46,7 @@ import {
   updateType as bdUpdateType,
   unmapPriority,
 } from "../lib/bd"
+import type { CreateFields } from "../lib/bd-argv"
 import { tryServe } from "../lib/serve-reads"
 import { readMetadataMode } from "../lib/dolt-metadata"
 import { invalidateEpicCache } from "../lib/epic-cache"
@@ -61,6 +65,17 @@ export async function listEpicChoices(
     .sort((a, b) => Number(a.closed) - Number(b.closed))
 }
 
+// The issues another issue can depend on, open ones first
+export async function listIssueChoices(
+  dbPath: string,
+): Promise<{ id: string; title: string; closed: boolean }[]> {
+  if (!dbPath) throw new Error("Choose a project")
+  const all = await bdListBeads({ db: dbPath })
+  return all
+    .map(({ id, title, status }) => ({ id, title, closed: status === "closed" }))
+    .sort((a, b) => Number(a.closed) - Number(b.closed))
+}
+
 // Create a bead
 export async function createBead(
   issue: {
@@ -69,7 +84,8 @@ export async function createBead(
     type: BeadType
     priority: BeadPriority
     parent?: string
-  },
+    metadata?: Record<string, string>
+  } & CreateFields,
   dbPath: string,
 ): Promise<{ success: true; id: string } | { success: false; error: string }> {
   // Without a path bd would pick a workspace from the sidecar's own folder.
@@ -252,6 +268,22 @@ export async function updateBeadSpecId(
     return { success: true }
   } catch (error) {
     console.error("Failed to update spec_id:", error)
+    return { success: false, error: String(error) }
+  }
+}
+
+// Update bead external reference
+export async function updateBeadExternalRef(
+  id: string,
+  externalRef: string,
+  dbPath?: string,
+): Promise<{ success: boolean; error?: string }> {
+  const options: BdOptions = dbPath ? { db: dbPath } : {}
+  try {
+    await bdUpdateExternalRef(id, externalRef, options)
+    return { success: true }
+  } catch (error) {
+    console.error("Failed to update external reference:", error)
     return { success: false, error: String(error) }
   }
 }
@@ -576,6 +608,24 @@ export async function updateBeadTextField(
     return { success: true }
   } catch (error) {
     console.error(`Failed to update ${field}:`, error)
+    return { success: false, error: String(error) }
+  }
+}
+
+// Make a bead depend on another one
+export async function addDependencyAction(
+  issueId: string,
+  dependsOnId: string,
+  dbPath?: string,
+): Promise<{ success: boolean; error?: string }> {
+  const options: BdOptions = dbPath ? { db: dbPath } : {}
+  try {
+    // bd stores a dependency on an ID that does not exist, with only a warning.
+    await bdShowBead(dependsOnId, options)
+    await bdAddDependency(issueId, dependsOnId, options)
+    return { success: true }
+  } catch (error) {
+    console.error("Failed to add dependency:", error)
     return { success: false, error: String(error) }
   }
 }

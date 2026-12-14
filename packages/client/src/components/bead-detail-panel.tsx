@@ -25,11 +25,13 @@ import {
   typeColors,
 } from "@/components/bead-detail-helpers"
 import { BeadExpandedViewModal } from "@/components/bead-expanded-view-modal"
+import { BeadExternalRef } from "@/components/bead-external-ref"
 import { MetadataControls } from "@/components/bead-metadata-controls"
 import { SchedulingControls } from "@/components/bead-scheduling-controls"
 import { CopyableId } from "@/components/copyable-id"
 import { EditableMarkdownField } from "@/components/editable-markdown-field"
 import { ExpandedCommentModal } from "@/components/expanded-comment-modal"
+import { InlineTextEdit } from "@/components/inline-text-edit"
 import { MoleculeDag } from "@/components/molecule-dag"
 import { SimpleMarkdown } from "@/components/simple-markdown"
 import { SpecViewerModal } from "@/components/spec-viewer-modal"
@@ -194,6 +196,8 @@ export const BeadDetailPanel = forwardRef<BeadDetailPanelHandle, BeadDetailPanel
       mutations.saveSpecId(editSpecIdValue.trim())
     }, [editSpecIdValue, mutations])
 
+    const [isEditingTitle, setIsEditingTitle] = useState(false)
+
     // Design editing state
     const [isEditingDesign, setIsEditingDesign] = useState(false)
     const [editDesignValue, setEditDesignValue] = useState("")
@@ -209,6 +213,7 @@ export const BeadDetailPanel = forwardRef<BeadDetailPanelHandle, BeadDetailPanel
     // Reset UI state on bead change
     useEffect(() => {
       if (bead) {
+        setIsEditingTitle(false)
         setIsEditingSpecId(false)
         setEditSpecIdValue("")
         setIsEditingDesign(false)
@@ -314,9 +319,31 @@ export const BeadDetailPanel = forwardRef<BeadDetailPanelHandle, BeadDetailPanel
                     ))}
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <h2 className="text-base font-semibold text-foreground/70 truncate">
-                  {bead.title}
-                </h2>
+                {isEditingTitle ? (
+                  <InlineTextEdit
+                    key={bead.id}
+                    label="Title"
+                    initial={bead.title}
+                    onSave={(title) => title && mutations.saveTitle(title)}
+                    onClose={() => setIsEditingTitle(false)}
+                    className="min-w-0 flex-1 text-base font-semibold"
+                  />
+                ) : (
+                  <>
+                    <h2 className="text-base font-semibold text-foreground/70 truncate">
+                      {bead.title}
+                    </h2>
+                    <button
+                      type="button"
+                      aria-label="Edit title"
+                      onClick={() => setIsEditingTitle(true)}
+                      className="shrink-0 p-1 text-muted-foreground/50 hover:text-foreground transition-colors"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                  </>
+                )}
+                {mutations.fieldStates.title.isSaving && <Spinner className="h-3 w-3" />}
               </div>
               <div className="flex items-center gap-0.5 shrink-0">
                 <Tooltip>
@@ -367,18 +394,13 @@ export const BeadDetailPanel = forwardRef<BeadDetailPanelHandle, BeadDetailPanel
               </div>
             </div>
 
-            {/* ID, External Ref, Timestamps */}
+            {/* ID, Timestamps */}
             <div className="flex items-center gap-3 text-sm text-muted-foreground mt-2 flex-wrap">
               <CopyableId
                 id={bead.id}
                 className="text-sm"
                 onCopy={() => captureDetailPanelAction("copy_id", bead.type)}
               />
-              {bead.externalRef && (
-                <span className="px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 font-medium">
-                  {bead.externalRef}
-                </span>
-              )}
               {bead.createdAt && (
                 <span data-testid="bead-created-ts" title={formatDate(bead.createdAt)}>
                   Created: {formatRelativeTime(bead.createdAt)}
@@ -391,8 +413,8 @@ export const BeadDetailPanel = forwardRef<BeadDetailPanelHandle, BeadDetailPanel
               )}
             </div>
 
-            {/* Spec ID row */}
-            <div className="flex items-center gap-2 mt-1.5 text-sm text-muted-foreground">
+            {/* Spec ID and external reference row */}
+            <div className="flex flex-wrap items-center gap-2 mt-1.5 text-sm text-muted-foreground">
               {isEditingSpecId ? (
                 <div className="flex items-center gap-1">
                   <FileText className="h-3.5 w-3.5 shrink-0" />
@@ -473,9 +495,16 @@ export const BeadDetailPanel = forwardRef<BeadDetailPanelHandle, BeadDetailPanel
                   <TooltipContent>Edit spec ID</TooltipContent>
                 </Tooltip>
               )}
+              <BeadExternalRef
+                key={`${bead.id}:externalRef`}
+                value={bead.externalRef || ""}
+                isSaving={mutations.fieldStates.externalRef.isSaving}
+                onSave={mutations.saveExternalRef}
+              />
             </div>
 
             <SchedulingControls
+              key={`${bead.id}:scheduling`}
               dueAt={mutations.dueAt}
               deferUntil={mutations.deferUntil}
               estimatedMinutes={mutations.estimatedMinutes}
@@ -684,6 +713,10 @@ export const BeadDetailPanel = forwardRef<BeadDetailPanelHandle, BeadDetailPanel
                   <BeadCustomFields metadata={bead.metadata} />
 
                   <BeadDependenciesDisplay
+                    key={`${bead.id}:dependencies`}
+                    beadId={bead.id}
+                    dbPath={dbPath}
+                    onAddBlocker={mutations.handleAddBlocker}
                     blockedBy={bead.blockedBy}
                     blocks={bead.blocks}
                     onRemove={mutations.handleRemoveDependency}

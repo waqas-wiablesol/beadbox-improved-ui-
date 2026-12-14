@@ -91,6 +91,10 @@ describe("handlers/beads (mutator return shape)", () => {
     expect(saved.acceptance_criteria).toBe("Criteria from editor")
     expect(saved.notes).toBe("Notes from editor")
 
+    const replaced = await beads.updateBeadTextField(id, "notes", "Second notes", ws.dbPath)
+    expect(replaced.success).toBe(true)
+    expect((await read()).notes).toBe("Second notes")
+
     expect((await beads.updateBeadTextField(id, "notes", "", ws.dbPath)).success).toBe(true)
     const cleared = await read()
     expect(cleared.notes ?? "").toBe("")
@@ -136,6 +140,71 @@ describe("handlers/beads (mutator return shape)", () => {
   test("removeDependencyAction returns shape on missing dep", async () => {
     const r = await beads.removeDependencyAction(ws.seedIds.test1, ws.seedIds.test2, ws.dbPath)
     expect(typeof r.success).toBe("boolean")
+  })
+
+  test("createBead stores every built-in field", async () => {
+    const r = await beads.createBead(
+      {
+        title: "All fields",
+        description: "",
+        type: "task",
+        priority: "medium",
+        due: "2026-12-14T17:30:00",
+        defer: "2099-12-20",
+        estimatedMinutes: 90,
+        assignee: "sam",
+        labels: ["ui", "needs review"],
+        status: "in_progress",
+        externalRef: "gh-9",
+        specId: "docs/x.md",
+        design: "D",
+        acceptanceCriteria: "AC",
+        notes: "N",
+        blockedBy: [ws.seedIds.epic1],
+      },
+      ws.dbPath,
+    )
+    if (!r.success) throw new Error(r.error)
+    const [saved] = JSON.parse(await runBdInWorkspace(["show", r.id, "--json"], ws.root))
+    expect(saved).toMatchObject({
+      estimated_minutes: 90,
+      assignee: "sam",
+      status: "in_progress",
+      external_ref: "gh-9",
+      spec_id: "docs/x.md",
+      design: "D",
+      acceptance_criteria: "AC",
+      notes: "N",
+    })
+    // bd reads local time; bun test runs in UTC, so the two zones can differ.
+    const zoneGap = (stored: string, wallClock: string) =>
+      Math.abs(new Date(stored).getTime() - new Date(`${wallClock}Z`).getTime()) / 3_600_000
+    expect(zoneGap(saved.due_at, "2026-12-14T17:30:00")).toBeLessThanOrEqual(14)
+    expect(zoneGap(saved.defer_until, "2099-12-20T00:00:00")).toBeLessThanOrEqual(14)
+    expect(new Date(saved.due_at).getUTCSeconds()).toBe(0)
+    expect([...saved.labels].sort()).toEqual(["needs review", "ui"])
+    expect(saved.dependencies.map((d: { id: string }) => d.id)).toEqual([ws.seedIds.epic1])
+  })
+
+  test("updateBeadExternalRef sets and clears", async () => {
+    const id = ws.seedIds.test1
+    const read = async () =>
+      JSON.parse(await runBdInWorkspace(["show", id, "--json"], ws.root))[0].external_ref ?? ""
+    expect((await beads.updateBeadExternalRef(id, "gh-42", ws.dbPath)).success).toBe(true)
+    expect(await read()).toBe("gh-42")
+    expect((await beads.updateBeadExternalRef(id, "", ws.dbPath)).success).toBe(true)
+    expect(await read()).toBe("")
+  })
+
+  test("addDependencyAction links real issues and refuses an unknown ID", async () => {
+    const { test1, test2 } = ws.seedIds
+    expect((await beads.addDependencyAction(test1, test2, ws.dbPath)).success).toBe(true)
+    expect((await beads.addDependencyAction(test1, "nope-1", ws.dbPath)).success).toBe(false)
+    const [saved] = JSON.parse(await runBdInWorkspace(["show", test1, "--json"], ws.root))
+    const ids = saved.dependencies.map((d: { id: string }) => d.id)
+    expect(ids).toContain(test2)
+    expect(ids).not.toContain("nope-1")
+    await beads.removeDependencyAction(test1, test2, ws.dbPath)
   })
 
   test("closeBeadChildren bulk closes", async () => {

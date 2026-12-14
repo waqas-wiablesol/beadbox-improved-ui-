@@ -9,6 +9,16 @@ import {
   pastedFiles,
   toBase64,
 } from "@/components/bead-attachments"
+import type { IssueChoice } from "@/components/issue-picker"
+import {
+  type BuiltInFields,
+  builtInFor,
+  builtInProblem,
+  EMPTY_FIELDS,
+  hasBuiltInFields,
+  NewIssueFields,
+  toCreateFields,
+} from "@/components/new-issue-fields"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -48,6 +58,34 @@ interface EpicChoice {
   closed: boolean
 }
 
+interface CustomField {
+  id: number
+  name: string
+  value: string
+}
+
+/** bd can only search, change or remove fields with these names. */
+const FIELD_NAME = /^[a-zA-Z_][a-zA-Z0-9_./]*$/
+
+/** What is wrong with the custom fields, if anything. Blank rows are ignored. */
+function fieldProblem(fields: CustomField[]): string | null {
+  const names = new Set<string>()
+  for (const { name, value } of fields) {
+    if (!name && !value.trim()) continue
+    if (!name) return "Give every custom field a name."
+    const builtIn = builtInFor(name)
+    if (builtIn) return `"${name}" is already built in. Use the ${builtIn} field of this form.`
+    if (!value.trim()) return `Enter a value for "${name}".`
+    if (!FIELD_NAME.test(name)) {
+      return `"${name}" can't be used: start with a letter, then use letters, numbers and _ only.`
+    }
+    if (name === "attachments") return '"attachments" is used for attached files. Pick another name.'
+    if (names.has(name)) return `"${name}" is there twice.`
+    names.add(name)
+  }
+  return null
+}
+
 /** Radix Select reports "" when its value and options change together; that is not a choice. */
 const pick = (set: (value: string) => void) => (value: string) => {
   if (value) set(value)
@@ -83,12 +121,19 @@ export function NewIssueButton({
   const [epicError, setEpicError] = useState<string | null>(null)
   const [epicId, setEpicId] = useState(NO_EPIC)
   const [newEpicTitle, setNewEpicTitle] = useState("")
+  const [builtIn, setBuiltIn] = useState<BuiltInFields>(EMPTY_FIELDS)
+  // Kept with their project, like the epics: another project does not have these issues.
+  const [blockerList, setBlockerList] = useState<{ dbPath: string; issues: IssueChoice[] } | null>(
+    null,
+  )
+  const [fields, setFields] = useState<CustomField[]>([])
   const [files, setFiles] = useState<{ id: number; file: File }[]>([])
   const [dragging, setDragging] = useState(false)
   const [progress, setProgress] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const nextFileId = useRef(0)
+  const nextFieldId = useRef(0)
   const savingRef = useRef(false)
 
   const project = projects?.find((p) => p.id === projectId)
@@ -98,7 +143,15 @@ export function NewIssueButton({
   const epics = epicList && epicList.dbPath === dbPath ? epicList.epics : null
   const selectedEpic = epics?.find((e) => e.id === epicId)
   const epicChoice = selectedEpic || epicId === NEW_EPIC ? epicId : NO_EPIC
-  const ready = !!project && !!title.trim() && (epicChoice !== NEW_EPIC || !!newEpicTitle.trim())
+  const blockers = blockerList && blockerList.dbPath === dbPath ? blockerList.issues : []
+  const builtInError = builtInProblem(builtIn)
+  const problem = fieldProblem(fields)
+  const ready =
+    !!project &&
+    !!title.trim() &&
+    (epicChoice !== NEW_EPIC || !!newEpicTitle.trim()) &&
+    !builtInError &&
+    !problem
 
   const show = () => {
     setError(null)
@@ -115,7 +168,14 @@ export function NewIssueButton({
         }
         setProjectId((previous) => {
           // A draft keeps the project it was written for.
-          if ((title || description || files.length) && has(previous)) return previous
+          const drafted =
+            title ||
+            description ||
+            files.length ||
+            fields.length ||
+            hasBuiltInFields(builtIn) ||
+            blockerList?.issues.length
+          if (drafted && has(previous)) return previous
           if (defaultWorkspaceId && has(defaultWorkspaceId)) return defaultWorkspaceId
           if (has(previous)) return previous
           return usable.length === 1 ? usable[0].id : ""
@@ -216,6 +276,9 @@ export function NewIssueButton({
     }
   }, [open])
 
+  const setField = (id: number, change: Partial<CustomField>) =>
+    setFields((old) => old.map((f) => (f.id === id ? { ...f, ...change } : f)))
+
   const create = async () => {
     if (savingRef.current || !project || !ready) return
     savingRef.current = true
@@ -244,7 +307,20 @@ export function NewIssueButton({
         setNewEpicTitle("")
       }
       const result = await rpc.beads.createBead(
-        { title: title.trim(), description: description.trim(), type, priority, parent },
+        {
+          title: title.trim(),
+          description: description.trim(),
+          type,
+          priority,
+          parent,
+          metadata: Object.fromEntries(
+            fields.filter((f) => f.name).map((f) => [f.name, f.value.trim()]),
+          ),
+          ...toCreateFields(
+            builtIn,
+            blockers.map((b) => b.id),
+          ),
+        },
         path,
       )
       if (!result.success) {
@@ -278,6 +354,9 @@ export function NewIssueButton({
       setPriority("medium")
       setEpicId(NO_EPIC)
       setNewEpicTitle("")
+      setBuiltIn(EMPTY_FIELDS)
+      setBlockerList(null)
+      setFields([])
       setFiles([])
       setOpen(false)
       onCreated(project, result.id)
@@ -317,7 +396,8 @@ export function NewIssueButton({
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
                 event.preventDefault()
-                void create()
+                // Like the button: the browser first checks for a half-typed date.
+                event.currentTarget.requestSubmit()
               }
             }}
           >
@@ -435,6 +515,59 @@ export function NewIssueButton({
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
               />
+              <NewIssueFields
+                fields={builtIn}
+                onChange={(change) => setBuiltIn((old) => ({ ...old, ...change }))}
+                blockers={blockers}
+                onBlockersChange={(issues) => dbPath && setBlockerList({ dbPath, issues })}
+                dbPath={dbPath}
+                disabled={saving}
+              />
+              {builtInError && <p className="text-xs text-amber-500">{builtInError}</p>}
+              <div className="space-y-2">
+                {fields.map((field, index) => (
+                  <div key={field.id} className="flex items-center gap-2">
+                    <Input
+                      aria-label={`Field ${index + 1} name`}
+                      placeholder="Name, e.g. customer"
+                      autoFocus
+                      maxLength={100}
+                      className="min-w-0 flex-[2]"
+                      value={field.name}
+                      onChange={(event) =>
+                        setField(field.id, { name: event.target.value.replace(/[\s-]/g, "_") })
+                      }
+                    />
+                    <Input
+                      aria-label={`Field ${index + 1} value`}
+                      placeholder="Value"
+                      maxLength={1000}
+                      className="min-w-0 flex-[3]"
+                      value={field.value}
+                      onChange={(event) => setField(field.id, { value: event.target.value })}
+                    />
+                    <button
+                      type="button"
+                      aria-label={`Remove field ${field.name || index + 1}`}
+                      onClick={() => setFields((old) => old.filter((f) => f.id !== field.id))}
+                      className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+                {problem && <p className="break-words text-xs text-amber-500">{problem}</p>}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFields((old) => [...old, { id: nextFieldId.current++, name: "", value: "" }])
+                  }
+                  className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add custom field
+                </button>
+              </div>
               {canAttach ? (
                 <div className="space-y-2">
                   {files.length > 0 && (

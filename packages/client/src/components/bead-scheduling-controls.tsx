@@ -3,9 +3,10 @@
 import { CalendarClock, PauseCircle, Timer } from "lucide-react"
 import { useCallback, useState } from "react"
 import type { FieldState } from "@/components/bead-detail-helpers"
+import { InlineTextEdit } from "@/components/inline-text-edit"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { describeDueAt } from "@/lib/due-format"
+import { dateInputValue, describeDueAt } from "@/lib/due-format"
 import { cn } from "@/lib/utils"
 
 interface SchedulingControlsProps {
@@ -35,23 +36,11 @@ export function SchedulingControls({
   isMobile,
 }: SchedulingControlsProps) {
   const [isEditingDue, setIsEditingDue] = useState(false)
-  const [editDueValue, setEditDueValue] = useState("")
   const [isEditingDefer, setIsEditingDefer] = useState(false)
-  const [editDeferValue, setEditDeferValue] = useState("")
   const [isEditingEstimate, setIsEditingEstimate] = useState(false)
   const [editEstimateValue, setEditEstimateValue] = useState("")
 
   const due = dueAt ? describeDueAt(dueAt) : null
-
-  const handleDueSave = useCallback(() => {
-    setIsEditingDue(false)
-    onSaveDue(editDueValue.trim())
-  }, [editDueValue, onSaveDue])
-
-  const handleDeferSave = useCallback(() => {
-    setIsEditingDefer(false)
-    onSaveDefer(editDeferValue.trim())
-  }, [editDeferValue, onSaveDefer])
 
   const handleEstimateSave = useCallback(() => {
     setIsEditingEstimate(false)
@@ -65,30 +54,20 @@ export function SchedulingControls({
       {isEditingDue ? (
         <div className="flex items-center gap-1">
           <CalendarClock className="h-3.5 w-3.5 shrink-0" />
-          <input
-            value={editDueValue}
-            onChange={(e) => setEditDueValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleDueSave()
-              if (e.key === "Escape") {
-                setIsEditingDue(false)
-                setEditDueValue("")
-              }
-            }}
-            onBlur={handleDueSave}
+          <InlineTextEdit
+            label="Due date"
+            initial={dateInputValue(dueAt)}
             placeholder="due date (+1d, tomorrow, 2026-02-14...)"
-            autoFocus
-            className="w-full md:w-48 bg-transparent border-b border-border text-foreground text-sm outline-none"
+            onSave={onSaveDue}
+            onClose={() => setIsEditingDue(false)}
+            className="w-full md:w-48"
           />
         </div>
       ) : due ? (
         <Tooltip>
           <TooltipTrigger asChild>
             <button
-              onClick={() => {
-                setEditDueValue("")
-                setIsEditingDue(true)
-              }}
+              onClick={() => setIsEditingDue(true)}
               className={cn(
                 "inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-medium transition-colors",
                 due.overdue
@@ -104,10 +83,7 @@ export function SchedulingControls({
         </Tooltip>
       ) : (
         <button
-          onClick={() => {
-            setEditDueValue("")
-            setIsEditingDue(true)
-          }}
+          onClick={() => setIsEditingDue(true)}
           className={cn(
             "inline-flex items-center gap-1 text-xs text-muted-foreground/50 hover:text-muted-foreground transition-colors",
             isMobile && "min-h-[44px]",
@@ -123,30 +99,20 @@ export function SchedulingControls({
       {isEditingDefer ? (
         <div className="flex items-center gap-1">
           <PauseCircle className="h-3.5 w-3.5 shrink-0" />
-          <input
-            value={editDeferValue}
-            onChange={(e) => setEditDeferValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleDeferSave()
-              if (e.key === "Escape") {
-                setIsEditingDefer(false)
-                setEditDeferValue("")
-              }
-            }}
-            onBlur={handleDeferSave}
+          <InlineTextEdit
+            label="Defer until"
+            initial={dateInputValue(deferUntil)}
             placeholder="defer until (+6h, monday...)"
-            autoFocus
-            className="w-full md:w-44 bg-transparent border-b border-border text-foreground text-sm outline-none"
+            onSave={onSaveDefer}
+            onClose={() => setIsEditingDefer(false)}
+            className="w-full md:w-44"
           />
         </div>
       ) : deferUntil ? (
         <Tooltip>
           <TooltipTrigger asChild>
             <button
-              onClick={() => {
-                setEditDeferValue("")
-                setIsEditingDefer(true)
-              }}
+              onClick={() => setIsEditingDefer(true)}
               className={cn(
                 "inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-medium transition-colors",
                 new Date(deferUntil) > new Date()
@@ -170,10 +136,7 @@ export function SchedulingControls({
         </Tooltip>
       ) : (
         <button
-          onClick={() => {
-            setEditDeferValue("")
-            setIsEditingDefer(true)
-          }}
+          onClick={() => setIsEditingDefer(true)}
           className={cn(
             "inline-flex items-center gap-1 text-xs text-muted-foreground/50 hover:text-muted-foreground transition-colors",
             isMobile && "min-h-[44px]",

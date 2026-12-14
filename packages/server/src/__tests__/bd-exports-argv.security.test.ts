@@ -173,7 +173,9 @@ function slotsOf(shape: Shape, path: string): string[] {
 }
 
 function build(shape: Shape, path: string, hostileSlot: string, db: string): unknown {
-  const str = (p: string) => (p === hostileSlot ? HOSTILE : BENIGN)
+  // createBead refuses a non-date here before it spawns, which would hide its other slots.
+  const benign = (p: string) => (/\.(due|defer)$/.test(p) ? "2026-01-02" : BENIGN)
+  const str = (p: string) => (p === hostileSlot ? HOSTILE : benign(p))
   switch (shape.kind) {
     case "string":
       return str(path)

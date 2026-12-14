@@ -19,6 +19,63 @@ describe("buildCreateArgs", () => {
     expect(buildCreateArgs(issue).join(" ")).not.toContain("--parent")
     expect(() => buildCreateArgs({ ...issue, parent: "--force" })).toThrow()
   })
+  test("sends custom fields as one JSON value, keeping numbers and true/false typed", () => {
+    const metadata = { customer: 'A "q" & 1', hours: "3", done: "true", zip: "007", rate: "1.50" }
+    expect(buildCreateArgs({ ...issue, metadata })).toContain(
+      '--metadata={"customer":"A \\"q\\" & 1","hours":3,"done":true,"zip":"007","rate":"1.50"}',
+    )
+    expect(buildCreateArgs({ ...issue, metadata: {} }).join(" ")).not.toContain("--metadata")
+  })
+  test("refuses field names bd could not change later, and the attachments field", () => {
+    for (const key of ["Due team", "client-name", "1st", "a=b", "", "attachments"]) {
+      expect(() => buildCreateArgs({ ...issue, metadata: { [key]: "x" } })).toThrow("field name")
+    }
+  })
+  test("sends each built-in field in its own flag, and none when they are empty", () => {
+    const fields = {
+      due: "2026-12-14T17:30:00",
+      defer: "2026-12-20",
+      estimatedMinutes: 90,
+      assignee: "--force",
+      labels: ["ui", "needs review"],
+      status: "in_progress",
+      externalRef: "gh-9",
+      specId: "docs/x.md",
+      design: "D",
+      acceptanceCriteria: "AC",
+      notes: "N",
+      blockedBy: ["app-1", "app-2"],
+    }
+    expect(buildCreateArgs({ ...issue, ...fields }).slice(4)).toEqual([
+      "--due=2026-12-14T17:30:00",
+      "--defer=2026-12-20",
+      "--estimate=90",
+      "--assignee=--force",
+      "--labels=ui,needs review",
+      "--status=in_progress",
+      "--external-ref=gh-9",
+      "--spec-id=docs/x.md",
+      "--design=D",
+      "--acceptance=AC",
+      "--notes=N",
+      "--deps=app-1,app-2",
+    ])
+    const empty = { due: "", assignee: "", labels: [], notes: "", blockedBy: [] }
+    expect(buildCreateArgs({ ...issue, ...empty })).toEqual(buildCreateArgs(issue))
+  })
+  test("refuses dates bd would silently misread", () => {
+    for (const due of ["2026-02-31", "14/12/2026", "2026-12-14 17:30", "2026-12-14T25:00:00", "soon"]) {
+      expect(() => buildCreateArgs({ ...issue, due })).toThrow("Invalid due date")
+    }
+    expect(() => buildCreateArgs({ ...issue, defer: "soon" })).toThrow("Invalid defer date")
+  })
+  test("refuses a bad estimate, label or blocker ID", () => {
+    for (const estimatedMinutes of [0, -5, 1.5, Number.NaN]) {
+      expect(() => buildCreateArgs({ ...issue, estimatedMinutes })).toThrow("estimate")
+    }
+    expect(() => buildCreateArgs({ ...issue, labels: ["a,b"] })).toThrow("Invalid label")
+    expect(() => buildCreateArgs({ ...issue, blockedBy: ["--force"] })).toThrow("Invalid bead ID")
+  })
   test("leaves out an empty description", () => {
     expect(buildCreateArgs(issue)).not.toContain("--description=")
   })

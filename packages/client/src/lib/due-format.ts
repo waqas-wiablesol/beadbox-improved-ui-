@@ -39,6 +39,39 @@ export function formatDueAt(dueAt: Date | string, timeZone?: string): string {
   return `${day}, ${time.replace(NARROW_SPACES, " ")}`
 }
 
+/** A stored date as the text its editor opens with: "2026-12-14" or "2026-12-14 17:30". */
+export function dateInputValue(value?: Date | string): string {
+  const date = value ? new Date(value) : null
+  if (!date || Number.isNaN(date.getTime())) return ""
+  const two = (n: number) => String(n).padStart(2, "0")
+  const day = `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
+  return isLocalMidnight(date) ? day : `${day} ${two(date.getHours())}:${two(date.getMinutes())}`
+}
+
+/**
+ * What to send bd for a typed date, or null to refuse it. bd guesses at dates
+ * it cannot read and stores a wrong one without an error: "2026-12-14 17:30",
+ * "2026-02-31" and "14/12/2026" among them. Words and offsets ("tomorrow",
+ * "+2w") pass through; bd reads those.
+ */
+export function parseDateInput(text: string): string | null {
+  const value = text.trim()
+  if (value.includes("/")) return null
+  if (!/^\d{4}-/.test(value)) return value
+  const match = /^(\d{4}-\d{2}-\d{2})(?:[ T]([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?)?$/.exec(value)
+  if (!match) return null
+  const day = new Date(`${match[1]}T00:00:00Z`)
+  if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== match[1]) return null
+  return match[2] ? `${match[1]}T${match[2]}:${match[3]}:00` : match[1]
+}
+
+/** The date to show until the saved one is read back. Only bd knows what "tomorrow" became. */
+export function expectedDate(sent: string, current?: Date): Date | undefined {
+  if (!sent) return undefined
+  if (!/^\d{4}-/.test(sent)) return current
+  return new Date(sent.length === 10 ? `${sent}T00:00:00` : sent)
+}
+
 const MINUTE_MS = 60_000
 const HINT_WINDOW_MINUTES = 24 * 60
 

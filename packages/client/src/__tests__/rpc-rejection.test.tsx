@@ -197,6 +197,14 @@ const fieldCases: FieldCase[] = [
     before: "S-1",
   },
   {
+    name: "external reference",
+    field: "externalRef",
+    toast: "Failed to save external reference",
+    act: (m) => m.saveExternalRef("gh-9"),
+    value: () => bead.externalRef,
+    before: undefined,
+  },
+  {
     name: "due",
     field: "dueAt",
     toast: "Failed to save due date",
@@ -314,6 +322,31 @@ describe("detail panel: a thrown write ends like a failed one", () => {
     expect(onUpdate.mock.calls[1][0]).toBe(bead)
     expect(errorToast).toHaveBeenCalledTimes(1)
     expect(errorToast.mock.calls[0][0]).toBe("Failed to remove dependency")
+  })
+
+  test("adding a dependency: the bead is unchanged, one toast", async () => {
+    installThrowingRpc(["beads"])
+    const { result, onUpdate } = renderMutations()
+    await act(async () => {
+      await result.current.handleAddBlocker({ id: "t-9", title: "other" })
+    })
+    expect(onUpdate).not.toHaveBeenCalled()
+    expect(errorToast).toHaveBeenCalledTimes(1)
+    expect(errorToast.mock.calls[0][0]).toBe("Failed to add dependency")
+  })
+
+  test("a date bd would misread is refused before it is sent", async () => {
+    const calls = installThrowingRpc(["beads"])
+    const { result } = renderMutations()
+    await act(async () => {
+      await result.current.saveDue("2026-02-31")
+      await result.current.saveDefer("14/12/2026")
+    })
+    expect(calls).toHaveLength(0)
+    expect(errorToast.mock.calls.map((c: unknown[]) => c[0])).toEqual([
+      "Due date not saved",
+      "Defer date not saved",
+    ])
   })
 
   test("deleting a comment: the comment stays, one toast", async () => {

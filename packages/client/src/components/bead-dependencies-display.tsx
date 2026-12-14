@@ -1,11 +1,16 @@
 "use client"
 
-import { X } from "lucide-react"
+import { Plus, X } from "lucide-react"
+import { useState } from "react"
+import { IssuePicker } from "@/components/issue-picker"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { BeadDependency } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 interface BeadDependenciesDisplayProps {
+  beadId: string
+  dbPath?: string
+  onAddBlocker: (blocker: BeadDependency) => void
   blockedBy?: BeadDependency[]
   blocks?: BeadDependency[]
   onRemove: (depId: string, direction: "blockedBy" | "blocks") => void
@@ -14,13 +19,16 @@ interface BeadDependenciesDisplayProps {
 }
 
 export function BeadDependenciesDisplay({
+  beadId,
+  dbPath,
+  onAddBlocker,
   blockedBy,
   blocks,
   onRemove,
   onNavigate,
   isMobile,
 }: BeadDependenciesDisplayProps) {
-  if (!blockedBy?.length && !blocks?.length) return null
+  const [isAdding, setIsAdding] = useState(false)
 
   return (
     <div className="pt-4 border-t border-border/30 space-y-2">
@@ -92,6 +100,42 @@ export function BeadDependenciesDisplay({
             </span>
           ))}
         </div>
+      )}
+      {isAdding ? (
+        <div className="flex items-start gap-1">
+          <div className="min-w-0 flex-1">
+            <IssuePicker
+              label="Add a blocking issue"
+              autoFocus
+              dbPath={dbPath}
+              exclude={[beadId, ...[...(blockedBy ?? []), ...(blocks ?? [])].map((d) => d.id)]}
+              onPick={(issue) => {
+                setIsAdding(false)
+                onAddBlocker({ id: issue.id, title: issue.title })
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            aria-label="Cancel adding a blocker"
+            onClick={() => setIsAdding(false)}
+            className="rounded p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setIsAdding(true)}
+          className={cn(
+            "inline-flex items-center gap-1 text-xs text-muted-foreground/50 hover:text-muted-foreground transition-colors",
+            isMobile && "min-h-[44px]",
+          )}
+        >
+          <Plus className="h-3 w-3" />
+          Add blocker
+        </button>
       )}
     </div>
   )

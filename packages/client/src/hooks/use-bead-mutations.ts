@@ -20,6 +20,8 @@ const updateBeadAssignee = (...args: Parameters<typeof rpc.beads.updateBeadAssig
   rpc.beads.updateBeadAssignee(...args)
 const updateBeadSpecId = (...args: Parameters<typeof rpc.beads.updateBeadSpecId>) =>
   rpc.beads.updateBeadSpecId(...args)
+const updateBeadExternalRef = (...args: Parameters<typeof rpc.beads.updateBeadExternalRef>) =>
+  rpc.beads.updateBeadExternalRef(...args)
 const updateBeadDue = (...args: Parameters<typeof rpc.beads.updateBeadDue>) =>
   rpc.beads.updateBeadDue(...args)
 const updateBeadDefer = (...args: Parameters<typeof rpc.beads.updateBeadDefer>) =>
@@ -34,6 +36,8 @@ const deleteCommentAction = (...args: Parameters<typeof rpc.beads.deleteCommentA
   rpc.beads.deleteCommentAction(...args)
 const removeLabelAction = (...args: Parameters<typeof rpc.beads.removeLabelAction>) =>
   rpc.beads.removeLabelAction(...args)
+const addDependencyAction = (...args: Parameters<typeof rpc.beads.addDependencyAction>) =>
+  rpc.beads.addDependencyAction(...args)
 const removeDependencyAction = (...args: Parameters<typeof rpc.beads.removeDependencyAction>) =>
   rpc.beads.removeDependencyAction(...args)
 const addLabelAction = (...args: Parameters<typeof rpc.beads.addLabelAction>) =>
@@ -50,8 +54,11 @@ import {
   initialFieldStates,
   normalizeNewLabel,
 } from "@/components/bead-detail-helpers"
+import { expectedDate, parseDateInput } from "@/lib/due-format"
 import { toastError } from "@/lib/notifications"
-import type { Bead, BeadPriority, BeadStatus, BeadType } from "@/lib/types"
+import type { Bead, BeadDependency, BeadPriority, BeadStatus, BeadType } from "@/lib/types"
+
+const BAD_DATE = "Use a date like 2026-12-14 or 2026-12-14 17:30, or words like tomorrow or +2d."
 
 interface UseBeadMutationsOptions {
   bead: Bead | null
@@ -398,18 +405,45 @@ export function useBeadMutations({ bead, dbPath, onUpdate }: UseBeadMutationsOpt
   }, [specId, dbPath])
 
   // ---------------------------------------------------------------------------
+  // External reference
+  // ---------------------------------------------------------------------------
+  const saveExternalRef = useCallback(
+    async (value: string) => {
+      if (!bead || value === (bead.externalRef || "")) return
+      setFieldSaving("externalRef")
+      const result = await trackedAction("updateBeadExternalRef", () =>
+        updateBeadExternalRef(bead.id, value, dbPath),
+      )
+      if (result.success) {
+        setFieldSuccess("externalRef")
+        onUpdate({ ...bead, externalRef: value || undefined, updatedAt: new Date() })
+      } else {
+        setFieldError("externalRef")
+        toastError("Failed to save external reference", { description: result.error })
+        setTimeout(() => clearFieldError("externalRef"), 2000)
+      }
+    },
+    [bead, dbPath, onUpdate, setFieldSaving, setFieldSuccess, setFieldError, clearFieldError],
+  )
+
+  // ---------------------------------------------------------------------------
   // Due date
   // ---------------------------------------------------------------------------
   const saveDue = useCallback(
-    async (value: string) => {
+    async (typed: string) => {
       if (!bead) return
+      const value = parseDateInput(typed)
+      if (value === null) {
+        toastError("Due date not saved", { description: BAD_DATE })
+        return
+      }
       setFieldSaving("dueAt")
       const result = await trackedAction("updateBeadDue", () =>
         updateBeadDue(bead.id, value, dbPath),
       )
       if (result.success) {
         setFieldSuccess("dueAt")
-        onUpdate({ ...bead, dueAt: value ? new Date(value) : undefined, updatedAt: new Date() })
+        onUpdate({ ...bead, dueAt: expectedDate(value, bead.dueAt), updatedAt: new Date() })
       } else {
         setFieldError("dueAt")
         toastError("Failed to save due date", { description: result.error })
@@ -423,8 +457,13 @@ export function useBeadMutations({ bead, dbPath, onUpdate }: UseBeadMutationsOpt
   // Defer date
   // ---------------------------------------------------------------------------
   const saveDefer = useCallback(
-    async (value: string) => {
+    async (typed: string) => {
       if (!bead) return
+      const value = parseDateInput(typed)
+      if (value === null) {
+        toastError("Defer date not saved", { description: BAD_DATE })
+        return
+      }
       setFieldSaving("deferUntil")
       const result = await trackedAction("updateBeadDefer", () =>
         updateBeadDefer(bead.id, value, dbPath),
@@ -433,7 +472,7 @@ export function useBeadMutations({ bead, dbPath, onUpdate }: UseBeadMutationsOpt
         setFieldSuccess("deferUntil")
         onUpdate({
           ...bead,
-          deferUntil: value ? new Date(value) : undefined,
+          deferUntil: expectedDate(value, bead.deferUntil),
           updatedAt: new Date(),
         })
       } else {
@@ -561,6 +600,25 @@ export function useBeadMutations({ bead, dbPath, onUpdate }: UseBeadMutationsOpt
   // ---------------------------------------------------------------------------
   // Dependencies
   // ---------------------------------------------------------------------------
+  const handleAddBlocker = useCallback(
+    async (blocker: BeadDependency) => {
+      if (!bead) return
+      const result = await trackedAction("addDependencyAction", () =>
+        addDependencyAction(bead.id, blocker.id, dbPath),
+      )
+      if (result.success) {
+        onUpdate({
+          ...bead,
+          blockedBy: [...(bead.blockedBy || []), blocker],
+          updatedAt: new Date(),
+        })
+      } else {
+        toastError("Failed to add dependency", { description: result.error })
+      }
+    },
+    [bead, dbPath, onUpdate],
+  )
+
   const handleRemoveDependency = useCallback(
     async (depId: string, direction: "blockedBy" | "blocks") => {
       if (!bead) return
@@ -629,12 +687,14 @@ export function useBeadMutations({ bead, dbPath, onUpdate }: UseBeadMutationsOpt
 
     // Handlers
     handleTitleChange,
+    saveTitle,
     handleTypeChange,
     handleStatusChange,
     handlePriorityChange,
     handleAssigneeChange,
     saveSpecId,
     handleSpecIdView,
+    saveExternalRef,
     saveDue,
     saveDefer,
     saveEstimate,
@@ -642,6 +702,7 @@ export function useBeadMutations({ bead, dbPath, onUpdate }: UseBeadMutationsOpt
     saveTextField,
     handleAddLabel,
     handleRemoveLabel,
+    handleAddBlocker,
     handleRemoveDependency,
     handleDeleteComment,
   }

@@ -190,15 +190,117 @@ export function buildUpdateArgs(id: string, flag: string, value: string): string
   return ["update", assertSafeBeadId(id), flagArg(flag, value)]
 }
 
-/** Build argv for `bd create`. Every value travels inside a --flag=value token. */
-export function buildCreateArgs(issue: {
+// bd create stores any name, but bd can only search, change or remove these.
+const METADATA_KEY = /^[a-zA-Z_][a-zA-Z0-9_./]*$/
+
+// As in `bd update --set-metadata`, numbers and true/false keep their type so
+// they can be compared. A number that would be rewritten (1.50, a long ID)
+// stays the text the user typed.
+function metadataValue(text: string): string | number | boolean {
+  if (text === "true" || text === "false") return text === "true"
+  return /^-?\d+(\.\d+)?$/.test(text) && String(Number(text)) === text ? Number(text) : text
+}
+
+function metadataJson(fields: Record<string, string>): string {
+  for (const key of Object.keys(fields)) {
+    if (!METADATA_KEY.test(key)) {
+      throw new BdArgvError(
+        `Invalid field name "${key}": use letters, numbers and _ . / and start with a letter or _`,
+      )
+    }
+    // handlers/attachments.ts keeps the attached files' paths there.
+    if (key === "attachments") {
+      throw new BdArgvError('The field name "attachments" is used for attached files')
+    }
+  }
+  return JSON.stringify(
+    Object.fromEntries(Object.entries(fields).map(([key, text]) => [key, metadataValue(text)])),
+  )
+}
+
+const CREATE_DATE = /^(\d{4})-(\d{2})-(\d{2})(T([01]\d|2[0-3]):[0-5]\d:[0-5]\d)?$/
+
+// bd guesses at dates it cannot read and stores the guess: "2026-02-31",
+// "14/12/2026" and "2026-12-14 17:30" all succeed with the wrong instant. The
+// form's date inputs only produce the two shapes bd reads exactly.
+function assertCreateDate(value: string, label: string): string {
+  const match = CREATE_DATE.exec(value)
+  const day = match && new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
+  if (!match || !day || day.toISOString().slice(0, 10) !== value.slice(0, 10)) {
+    throw new BdArgvError(`Invalid ${label}: ${value} (expected YYYY-MM-DD, or YYYY-MM-DDTHH:MM:SS)`)
+  }
+  return value
+}
+
+// bd reads --labels as a comma-separated list in CSV form.
+function labelList(labels: string[]): string {
+  for (const label of labels) {
+    if (!label.trim() || /[",\r\n]/.test(label)) {
+      throw new BdArgvError(`Invalid label: ${JSON.stringify(label)} (no commas, quotes or line breaks)`)
+    }
+  }
+  return labels.join(",")
+}
+
+/** bd's optional built-in fields, as `bd create` takes them. */
+export interface CreateFields {
+  /** YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS, local time. */
+  due?: string
+  /** Same format as due. bd hides the issue from `bd ready` until then. */
+  defer?: string
+  estimatedMinutes?: number
+  assignee?: string
+  labels?: string[]
+  status?: string
+  externalRef?: string
+  specId?: string
+  design?: string
+  acceptanceCriteria?: string
+  notes?: string
+  /** IDs of the issues that must be finished first. */
+  blockedBy?: string[]
+}
+
+/** Everything `bd create` is given for a new issue. */
+export interface NewIssue extends CreateFields {
   title: string
   description: string
   type: string
   priority: string
   /** The epic to create it in. */
   parent?: string
-}): string[] {
+  /** Custom fields, as typed. */
+  metadata?: Record<string, string>
+}
+
+function createFieldArgs(fields: CreateFields): string[] {
+  const args: string[] = []
+  const add = (flag: string, value?: string) => {
+    if (value) args.push(flagArg(flag, value))
+  }
+  add("--due", fields.due && assertCreateDate(fields.due, "due date"))
+  add("--defer", fields.defer && assertCreateDate(fields.defer, "defer date"))
+  if (fields.estimatedMinutes !== undefined) {
+    if (!Number.isInteger(fields.estimatedMinutes) || fields.estimatedMinutes <= 0) {
+      throw new BdArgvError("The estimate must be a whole number of minutes, 1 or more")
+    }
+    add("--estimate", String(fields.estimatedMinutes))
+  }
+  add("--assignee", fields.assignee)
+  add("--labels", fields.labels && labelList(fields.labels))
+  add("--status", fields.status)
+  add("--external-ref", fields.externalRef)
+  add("--spec-id", fields.specId)
+  add("--design", fields.design)
+  add("--acceptance", fields.acceptanceCriteria)
+  add("--notes", fields.notes)
+  // A bare ID means "this issue depends on it".
+  add("--deps", fields.blockedBy && assertSafeBeadIds(fields.blockedBy).join(","))
+  return args
+}
+
+/** Build argv for `bd create`. Every value travels inside a --flag=value token. */
+export function buildCreateArgs(issue: NewIssue): string[] {
   if (typeof issue.title !== "string" || !issue.title.trim()) {
     throw new BdArgvError("An issue needs a title")
   }
@@ -206,7 +308,12 @@ export function buildCreateArgs(issue: {
   if (issue.description === "-") {
     throw new BdArgvError("Invalid value for --description: bd reads '-' from stdin")
   }
+  const metadata =
+    issue.metadata && Object.keys(issue.metadata).length ? metadataJson(issue.metadata) : ""
   // Windows caps a whole command line at 32,767 characters, quoting included.
+  if (metadata.length > 4_000) {
+    throw new BdArgvError("The custom fields are too long (4,000 characters at most in total)")
+  }
   if (issue.description.length > 25_000) {
     throw new BdArgvError("The description is too long (25,000 characters at most). Attach it as a file instead")
   }
@@ -218,6 +325,11 @@ export function buildCreateArgs(issue: {
   ]
   if (issue.description) args.push(flagArg("--description", issue.description))
   if (issue.parent) args.push(flagArg("--parent", assertSafeBeadId(issue.parent)))
+  if (metadata) args.push(flagArg("--metadata", metadata))
+  args.push(...createFieldArgs(issue))
+  if (args.reduce((total, arg) => total + arg.length, 0) > 30_000) {
+    throw new BdArgvError("The issue is too long (about 30,000 characters in total). Attach the long text as a file instead")
+  }
   return args
 }
 

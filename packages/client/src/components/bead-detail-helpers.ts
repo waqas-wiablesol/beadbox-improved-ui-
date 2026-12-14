@@ -12,6 +12,7 @@ export type FieldName =
   | "priority"
   | "assignee"
   | "specId"
+  | "externalRef"
   | "dueAt"
   | "deferUntil"
   | "estimatedMinutes"
@@ -32,6 +33,7 @@ export const initialFieldStates: Record<FieldName, FieldState> = {
   priority: { isSaving: false, hasError: false },
   assignee: { isSaving: false, hasError: false },
   specId: { isSaving: false, hasError: false },
+  externalRef: { isSaving: false, hasError: false },
   dueAt: { isSaving: false, hasError: false },
   deferUntil: { isSaving: false, hasError: false },
   estimatedMinutes: { isSaving: false, hasError: false },
