@@ -17,6 +17,8 @@ import {
   addComment as bdAddComment,
   addLabel as bdAddLabel,
   closeBead as bdCloseBead,
+  createBead as bdCreateBead,
+  listEpics as bdListEpics,
   deleteBead as bdDeleteBead,
   deleteComment as bdDeleteComment,
   getCustomStatusEntries as bdGetCustomStatusEntries,
@@ -47,6 +49,43 @@ import { invalidateEpicCache } from "../lib/epic-cache"
 import { parseStatusConfig, type StatusConfigEntry, tokensForNames } from "../lib/status-config"
 import { RESERVED_STATUSES, validateStatusName } from "../lib/status-validation"
 import type { BeadPriority, BeadType } from "../lib/types"
+
+// The epics a new bead can go in, open ones first
+export async function listEpicChoices(
+  dbPath: string,
+): Promise<{ id: string; title: string; closed: boolean }[]> {
+  if (!dbPath) throw new Error("Choose a project")
+  const epics = await bdListEpics({ db: dbPath })
+  return epics
+    .map(({ id, title, status }) => ({ id, title, closed: status === "closed" }))
+    .sort((a, b) => Number(a.closed) - Number(b.closed))
+}
+
+// Create a bead
+export async function createBead(
+  issue: {
+    title: string
+    description: string
+    type: BeadType
+    priority: BeadPriority
+    parent?: string
+  },
+  dbPath: string,
+): Promise<{ success: true; id: string } | { success: false; error: string }> {
+  // Without a path bd would pick a workspace from the sidecar's own folder.
+  if (!dbPath) return { success: false, error: "Choose a project" }
+  try {
+    const id = await bdCreateBead(
+      { ...issue, priority: String(unmapPriority(issue.priority)) },
+      { db: dbPath },
+    )
+    invalidateEpicCache()
+    return { success: true, id }
+  } catch (error) {
+    console.error("Failed to create bead:", error)
+    return { success: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
 
 // Update bead status
 export async function updateBeadStatus(

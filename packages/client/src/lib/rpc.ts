@@ -555,6 +555,7 @@ function buildTauriRpc(manager: Pick<SidecarManager, "call"> = sidecarManager): 
   const tauri = {
     aggregate: namespaceProxy("aggregate"),
     activity: namespaceProxy("activity"),
+    attachments: namespaceProxy("attachments"),
     beads: namespaceProxy("beads"),
     bdSettings: namespaceProxy("bdSettings"),
     console: namespaceProxy("console"),
@@ -599,6 +600,7 @@ function buildStubRpc(): RemoteApi {
 
   return {
     activity: namespaceStub("activity"),
+    attachments: namespaceStub("attachments"),
     beads: namespaceStub("beads"),
     bdSettings: namespaceStub("bdSettings"),
     console: namespaceStub("console"),

@@ -240,6 +240,10 @@
   min-width: 0;
 }
 
+/* Responsive priority pill labels (container rules below override these) */
+.pill-label-full { display: inline; }
+.pill-label-short { display: none; }
+
 .bead-row {
   display: flex;
   flex-wrap: nowrap;
@@ -298,8 +302,86 @@
   white-space: nowrap;
 }
 
+/* Wide tables: the header and every row share one set of columns (subgrid), so
+   values line up under their labels. Columns grow to fit unusual content; the
+   ID gives way first when space is short. */
+@container (width > 864px) {
+  .bead-table-grid {
+    display: grid;
+    grid-template-columns:
+      [select] auto
+      [id] minmax(5rem, auto)
+      [type] auto
+      [meta] auto
+      [title] minmax(12rem, 1fr)
+      [status] auto
+      [priority] auto
+      [rig] auto
+      [assignee] minmax(1.5rem, auto)
+      [archive] auto
+      [delete] auto
+      [end];
+    column-gap: 0.5rem;
+  }
+  .bead-table-body,
+  .bead-table-wave,
+  .bead-row,
+  .bead-row-header {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    gap: 0 0.5rem;
+  }
+  .bead-wave-label { grid-column: 1 / -1; }
+  .bead-row > *,
+  .bead-row-header > * { grid-row: 1; }
+  .bead-row-select,
+  .bead-row-select-header { grid-column: select; }
+  .bead-row-id,
+  .bead-col-id { grid-column: id; }
+  .bead-row-id { margin-left: var(--bead-indent, 0px); }
+  .bead-row-type,
+  .bead-col-type { grid-column: type; }
+  .bead-row-meta { grid-column: meta; justify-self: end; }
+  .bead-row-title,
+  .bead-col-title { grid-column: title; }
+  .bead-row-status,
+  .bead-col-status { grid-column: status; }
+  .bead-row-priority,
+  .bead-col-priority { grid-column: priority; }
+  .bead-row-rig { grid-column: rig; }
+  .bead-row-assignee,
+  .bead-col-assignee { grid-column: assignee; }
+  .bead-row-archive { grid-column: archive; }
+  .bead-row-delete { grid-column: delete; }
+}
+
+/* Usual values fit these header widths, so the tables on one page (each epic,
+   loose beads) also line up with each other. Wider values still widen a column. */
+@container (width > 864px) {
+  .bead-col-id { min-width: 6.5rem; }
+  .bead-col-type { min-width: 5.5rem; }
+  .bead-col-status { min-width: 7rem; }
+  .bead-col-priority { min-width: 3.5rem; }
+  .bead-col-assignee { min-width: 4rem; }
+}
+@container (width >= 1040px) {
+  .bead-col-id { min-width: 7.5rem; }
+  .bead-col-type { min-width: 6.25rem; }
+  .bead-col-priority { min-width: 7.5rem; }
+  .bead-col-assignee { min-width: 6rem; }
+}
+
+/* In between, short priority labels leave the title its room. */
+@container (864px < width < 1040px) {
+  .bead-row-priority .pill-label-full { display: none; }
+  .bead-row-priority .pill-label-short { display: inline; }
+}
+
 @container (max-width: 864px) {
   .bead-row {
+    padding-left: calc(0.75rem + var(--bead-indent, 0px));
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -416,8 +498,6 @@
 }
 
 /* Responsive priority pill labels */
-.pill-label-full { display: inline; }
-.pill-label-short { display: none; }
 
 .epic-tree-container {
   container-type: inline-size;

@@ -11,6 +11,7 @@ import {
 } from "lucide-react"
 import posthog from "posthog-js"
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react"
+import { BeadAttachments } from "@/components/bead-attachments"
 import { CommentsSection } from "@/components/bead-comments-section"
 import { BeadCustomFields } from "@/components/bead-custom-fields"
 import { safeCapture } from "@/lib/posthog-safe"
@@ -568,6 +569,12 @@ export const BeadDetailPanel = forwardRef<BeadDetailPanelHandle, BeadDetailPanel
                       onSave={(value) => mutations.saveTextField("description", value)}
                     />
                   </div>
+
+                  <BeadAttachments
+                    beadId={bead.id}
+                    dbPath={dbPath}
+                    updatedAt={bead.updatedAt?.getTime()}
+                  />
 
                   {/* Design */}
                   {(mutations.design || isEditingDesign) && (

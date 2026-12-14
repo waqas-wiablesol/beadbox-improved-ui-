@@ -25,6 +25,7 @@ import {
   assertSafeName,
   assertSafeVarName,
   buildCommentArgs,
+  buildCreateArgs,
   buildGateResolveArgs,
   buildOpenGateListArgs,
   buildUpdateArgs,
@@ -918,6 +919,28 @@ export async function updateTextField(
     notes: "--notes",
   } as const
   await bdExecRaw(buildUpdateArgs(id, flags[field], value), options)
+}
+
+// Create a bead and return its ID.
+export async function createBead(
+  issue: Parameters<typeof buildCreateArgs>[0],
+  options: BdOptions = {},
+): Promise<string> {
+  const created = await bdExec<{ id: string }>(buildCreateArgs(issue), options)
+  return assertSafeBeadId(created.id)
+}
+
+// Record where a bead's attached files are. "|" cannot appear in a Windows
+// file name (and handlers/attachments.ts replaces it), so it separates paths.
+export async function setAttachmentsMetadata(
+  id: string,
+  paths: string[],
+  options: BdOptions = {},
+): Promise<void> {
+  const args = paths.length
+    ? buildUpdateArgs(id, "--set-metadata", `attachments=${paths.join(" | ")}`)
+    : buildUpdateArgs(id, "--unset-metadata", "attachments")
+  await bdExecRaw(args, options)
 }
 
 // Update bead type

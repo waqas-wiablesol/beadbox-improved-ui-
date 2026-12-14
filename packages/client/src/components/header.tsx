@@ -150,6 +150,8 @@ interface HeaderProps {
   versionLabel?: string
   onSettingsOpen?: () => void
   autoRetryCountdown?: number | null
+  /** Page actions shown before the icon buttons. */
+  actions?: React.ReactNode
 }
 
 export function Header({
@@ -164,6 +166,7 @@ export function Header({
   versionLabel,
   onSettingsOpen,
   autoRetryCountdown,
+  actions,
 }: HeaderProps) {
   const router = useRouter()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
@@ -394,6 +397,7 @@ export function Header({
         </div>
 
         <div className={cn("flex items-center", isMobile ? "gap-1" : "gap-2")}>
+          {actions}
           <span className="rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
             {versionLabel ?? "Beta"}
           </span>

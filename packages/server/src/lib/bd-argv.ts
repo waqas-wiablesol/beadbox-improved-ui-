@@ -190,6 +190,37 @@ export function buildUpdateArgs(id: string, flag: string, value: string): string
   return ["update", assertSafeBeadId(id), flagArg(flag, value)]
 }
 
+/** Build argv for `bd create`. Every value travels inside a --flag=value token. */
+export function buildCreateArgs(issue: {
+  title: string
+  description: string
+  type: string
+  priority: string
+  /** The epic to create it in. */
+  parent?: string
+}): string[] {
+  if (typeof issue.title !== "string" || !issue.title.trim()) {
+    throw new BdArgvError("An issue needs a title")
+  }
+  // bd reads `--description=-` from stdin (see buildUpdateArgs).
+  if (issue.description === "-") {
+    throw new BdArgvError("Invalid value for --description: bd reads '-' from stdin")
+  }
+  // Windows caps a whole command line at 32,767 characters, quoting included.
+  if (issue.description.length > 25_000) {
+    throw new BdArgvError("The description is too long (25,000 characters at most). Attach it as a file instead")
+  }
+  const args = [
+    "create",
+    flagArg("--title", issue.title),
+    flagArg("--type", issue.type),
+    flagArg("--priority", issue.priority),
+  ]
+  if (issue.description) args.push(flagArg("--description", issue.description))
+  if (issue.parent) args.push(flagArg("--parent", assertSafeBeadId(issue.parent)))
+  return args
+}
+
 /**
  * Build argv for `bd comment <id> -- <text>`.
  *

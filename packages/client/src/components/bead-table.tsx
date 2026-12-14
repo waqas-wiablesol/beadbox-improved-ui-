@@ -187,6 +187,8 @@ interface BeadRowProps {
   readState?: ReadState
   selectedIds?: Set<string>
   onToggleSelect?: (beadId: string) => void
+  /** Some row in this table has a chevron: every row keeps room for one. */
+  nested?: boolean
 }
 
 // RPC replies and filtered trees contain fresh objects, including Dates.
@@ -242,6 +244,7 @@ function sameRow(a: RowContentProps, b: RowContentProps): boolean {
     a.deadline === b.deadline &&
     sameValue(a.source, b.source) &&
     a.flat === b.flat &&
+    a.nested === b.nested &&
     a.depth === b.depth &&
     a.epicId === b.epicId &&
     a.onBeadClick === b.onBeadClick &&
@@ -328,6 +331,7 @@ const BeadRowContent = memo(function BeadRowContent({
   unreadReason,
   selectedIds,
   onToggleSelect,
+  nested,
 }: RowContentProps) {
   const { isMobile } = useViewport()
   const size = beadSize(bead)
@@ -336,7 +340,7 @@ const BeadRowContent = memo(function BeadRowContent({
   const isSelected = selectedIds?.has(rowKey) ?? false
   const isExpanded = expandedBeads?.has(rowKey) ?? false
   const borderColor = depthBorderColors[Math.min(depth, depthBorderColors.length - 1)]
-  const indentPadding = depth > 0 ? `${Math.min(depth, 4) * 16}px` : undefined
+  const indent = depth > 0 ? `${Math.min(depth, 4) * 16}px` : undefined
 
   return (
     <>
@@ -362,7 +366,7 @@ const BeadRowContent = memo(function BeadRowContent({
           focusedItemId === rowKey && "ring-1 ring-primary/60 border-l-2 border-l-primary",
           selectedBeadId === rowKey && "bg-primary/15",
         )}
-        style={{ paddingLeft: indentPadding ? `calc(0.75rem + ${indentPadding})` : undefined }}
+        style={indent ? ({ "--bead-indent": indent } as React.CSSProperties) : undefined}
         onClick={() => {
           onFocusItem?.(rowKey)
           onBeadClick(getBead())
@@ -410,8 +414,8 @@ const BeadRowContent = memo(function BeadRowContent({
                 {isExpanded ? "Collapse subtasks" : "Expand subtasks"}
               </TooltipContent>
             </Tooltip>
-          ) : depth > 0 || hasChildren === false ? (
-            <span className="w-5 -ml-1 mr-1" />
+          ) : nested ? (
+            <span className="w-5 -ml-1 mr-1 shrink-0" />
           ) : null}
           <CopyableId id={bead.id} />
         </div>
@@ -426,46 +430,48 @@ const BeadRowContent = memo(function BeadRowContent({
             }
           />
         </div>
-        {bead.specId && (
+        <div className="bead-row-meta flex shrink-0 items-center gap-2">
+          {bead.specId && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <FileText className="h-3.5 w-3.5 text-muted-foreground/50 shrink-0" />
+              </TooltipTrigger>
+              <TooltipContent>{bead.specId}</TooltipContent>
+            </Tooltip>
+          )}
+          {due && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <CalendarClock
+                  className={cn(
+                    "h-3.5 w-3.5 shrink-0",
+                    due.overdue ? "text-red-400" : "text-muted-foreground/50",
+                  )}
+                />
+              </TooltipTrigger>
+              <TooltipContent>Due: {due.text}</TooltipContent>
+            </Tooltip>
+          )}
+          {/* beadbox-9d4: T-shirt size from the estimate (revised wins); unsized shown plainly */}
           <Tooltip>
             <TooltipTrigger asChild>
-              <FileText className="h-3.5 w-3.5 text-muted-foreground/50 shrink-0" />
-            </TooltipTrigger>
-            <TooltipContent>{bead.specId}</TooltipContent>
-          </Tooltip>
-        )}
-        {due && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <CalendarClock
+              <span
+                role="img"
+                aria-label={size.label}
+                data-bead-size={size.size ?? "unsized"}
                 className={cn(
-                  "h-3.5 w-3.5 shrink-0",
-                  due.overdue ? "text-red-400" : "text-muted-foreground/50",
+                  "bead-row-size shrink-0 inline-flex h-4 min-w-[1.375rem] items-center justify-center rounded px-1 text-[10px] font-semibold leading-none tabular-nums",
+                  size.size
+                    ? "border border-border/60 bg-muted/40 text-muted-foreground"
+                    : "border border-dashed border-amber-500/50 text-amber-500/80",
                 )}
-              />
+              >
+                {size.size ?? "?"}
+              </span>
             </TooltipTrigger>
-            <TooltipContent>Due: {due.text}</TooltipContent>
+            <TooltipContent>{size.tooltip}</TooltipContent>
           </Tooltip>
-        )}
-        {/* beadbox-9d4: T-shirt size from the estimate (revised wins); unsized shown plainly */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span
-              role="img"
-              aria-label={size.label}
-              data-bead-size={size.size ?? "unsized"}
-              className={cn(
-                "bead-row-size shrink-0 inline-flex h-4 min-w-[1.375rem] items-center justify-center rounded px-1 text-[10px] font-semibold leading-none tabular-nums",
-                size.size
-                  ? "border border-border/60 bg-muted/40 text-muted-foreground"
-                  : "border border-dashed border-amber-500/50 text-amber-500/80",
-              )}
-            >
-              {size.size ?? "?"}
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>{size.tooltip}</TooltipContent>
-        </Tooltip>
+        </div>
 
         {/* Spacer for wide layout */}
         <div className="bead-row-spacer flex-1" />
@@ -675,7 +681,9 @@ function BeadRow(props: BeadRowProps) {
   // A skipped row render keeps its old props. Retain only this row's display
   // value rather than pinning a whole-board read-state generation per row.
   const unreadReason =
-    readState && isBeadUnread(bead, readState) ? (getUnreadReason(bead, readState) ?? "Unread") : null
+    readState && isBeadUnread(bead, readState)
+      ? (getUnreadReason(bead, readState) ?? "Unread")
+      : null
   const { children, ...fields } = bead
   // Refresh-driven clock output must stay outside the controls' memo boundary.
   const due = bead.dueAt ? describeDueAt(bead.dueAt) : null
@@ -823,6 +831,7 @@ export function BeadTable({
   })
   const waves = showWaves ? computeWaves(beads, sourceForBead) : null
   const useWaveView = waves && waves.length >= 2
+  const nested = !flat && beads.some((bead) => !!bead.children?.length)
 
   const rowKey = makeKeyer()
   const renderBeadRow = (bead: Bead, index: number) => (
@@ -839,6 +848,7 @@ export function BeadTable({
       selectedBeadId={selectedBeadId}
       readState={readState}
       selectedIds={selectedIds}
+      nested={nested}
       {...rowCallbacks}
     />
   )
@@ -865,53 +875,55 @@ export function BeadTable({
 
   return (
     <div className="bead-table-container">
-      {/* Header row: hidden on narrow, visible on wide */}
-      <div className="bead-row-header items-center gap-2 px-3 py-2 text-xs text-muted-foreground border-b border-border/50">
-        {onToggleSelectAll && (
-          <div className="bead-row-select-header shrink-0 flex items-center">
-            <Checkbox
-              checked={headerCheckedState}
-              onCheckedChange={() => onToggleSelectAll(visibleIds)}
-              aria-label="Select all visible beads"
-            />
-          </div>
-        )}
-        <div className="w-24 shrink-0 pl-5">ID</div>
-        <div className="w-20 shrink-0">Type</div>
-        <div className="flex-1">Title</div>
-        <div className="w-28 shrink-0">Status</div>
-        <div className="w-24 shrink-0">Priority</div>
-        <div className="w-24 shrink-0">Assignee</div>
-        {onDelete && <div className="w-10 shrink-0"></div>}
-      </div>
-      {/* Bead rows */}
-      <div>
-        {useWaveView
-          ? waves.map((wave) => (
-              <div
-                key={`wave-${wave.wave}`}
-                className={cn(
-                  "border-b border-border/20",
-                  wave.wave % 2 === 0 && "bg-white/[0.025]",
-                )}
-              >
-                <div className="flex items-center gap-3 px-3 py-2 text-xs text-muted-foreground/60">
-                  <div className="flex-1 border-t border-border/40" />
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="uppercase tracking-wider font-semibold shrink-0 text-muted-foreground/50 flex items-center gap-1.5">
-                        <Waves className="h-3 w-3" />
-                        Wave {wave.wave}
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>Beads in this wave can run in parallel</TooltipContent>
-                  </Tooltip>
-                  <div className="flex-1 border-t border-border/40" />
+      <div className="bead-table-grid">
+        {/* Header row: hidden on narrow, visible on wide */}
+        <div className="bead-row-header items-center gap-2 px-3 py-2 text-xs text-muted-foreground border-b border-border/50">
+          {onToggleSelectAll && (
+            <div className="bead-row-select-header shrink-0 flex items-center">
+              <Checkbox
+                checked={headerCheckedState}
+                onCheckedChange={() => onToggleSelectAll(visibleIds)}
+                aria-label="Select all visible beads"
+              />
+            </div>
+          )}
+          <div className={cn("bead-col-id", nested && "pl-6")}>ID</div>
+          <div className="bead-col-type">Type</div>
+          {/* Past the unread dot, where the title text starts */}
+          <div className="bead-col-title pl-3.5">Title</div>
+          <div className="bead-col-status">Status</div>
+          <div className="bead-col-priority">Priority</div>
+          <div className="bead-col-assignee">Assignee</div>
+        </div>
+        {/* Bead rows */}
+        <div className="bead-table-body">
+          {useWaveView
+            ? waves.map((wave) => (
+                <div
+                  key={`wave-${wave.wave}`}
+                  className={cn(
+                    "bead-table-wave border-b border-border/20",
+                    wave.wave % 2 === 0 && "bg-white/[0.025]",
+                  )}
+                >
+                  <div className="bead-wave-label flex items-center gap-3 px-3 py-2 text-xs text-muted-foreground/60">
+                    <div className="flex-1 border-t border-border/40" />
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="uppercase tracking-wider font-semibold shrink-0 text-muted-foreground/50 flex items-center gap-1.5">
+                          <Waves className="h-3 w-3" />
+                          Wave {wave.wave}
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>Beads in this wave can run in parallel</TooltipContent>
+                    </Tooltip>
+                    <div className="flex-1 border-t border-border/40" />
+                  </div>
+                  {wave.beads.map(renderBeadRow)}
                 </div>
-                {wave.beads.map(renderBeadRow)}
-              </div>
-            ))
-          : beads.map(renderBeadRow)}
+              ))
+            : beads.map(renderBeadRow)}
+        </div>
       </div>
     </div>
   )

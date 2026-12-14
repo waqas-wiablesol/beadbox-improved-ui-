@@ -33,6 +33,7 @@ import {
   AlertDialogAction,
 } from "./ui/alert-dialog"
 import { FilterBar } from "./filter-bar"
+import { NewIssueButton } from "./new-issue-button"
 import { MultiSelectFilter } from "./multi-select-filter"
 import { Textarea } from "./ui/textarea"
 import { Button } from "./ui/button"
@@ -223,6 +224,16 @@ export function AllProjectsPage() {
       <ProjectStatusColors sources={snapshots.map((s) => s.workspace)} />
       <header className="flex flex-wrap items-center gap-3 border-b p-4">
         <h1 className="mr-auto text-lg font-semibold">All projects</h1>
+        <NewIssueButton
+          defaultWorkspaceId={
+            selected?.workspace.id ??
+            (selectedProjects.length === 1 ? selectedProjects[0] : undefined)
+          }
+          onCreated={(workspace, id) => {
+            setSelectedKey(JSON.stringify([workspace.id, id]))
+            refresh.current()
+          }}
+        />
         <GlobalSettingsButton />
         <Button variant="outline" onClick={() => refresh.current()}>
           Refresh

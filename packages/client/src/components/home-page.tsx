@@ -8,6 +8,7 @@ import { EpicTree } from "@/components/epic-tree"
 import { FilterBar, type Filters } from "@/components/filter-bar"
 import { GroupedStatusView } from "@/components/grouped-status-view"
 import { Header } from "@/components/header"
+import { NewIssueButton } from "@/components/new-issue-button"
 import {
   getAnalyticsEnabled,
   getArchiveExpanded,
@@ -1025,6 +1026,17 @@ function BeadsEpicsViewer() {
           setSettingsOpen(true)
         }}
         autoRetryCountdown={autoRetryCountdown}
+        actions={
+          <NewIssueButton
+            inProject
+            defaultWorkspaceId={currentWorkspace?.id}
+            onCreated={async (workspace, id) => {
+              if (workspace.id !== currentWorkspace?.id) return
+              await handleRefresh()
+              handleBeadNavigate(id)
+            }}
+          />
+        }
       />
 
       <IncompatibilityBanner bdCheck={bdCheck} onOpenSettings={handleOpenSettingsToHelp} />
