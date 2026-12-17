@@ -10,6 +10,11 @@
 // The sidecar can edit issues and read workspace files, so the listener is
 // loopback-only and checks Host (DNS rebinding) and Origin (other websites
 // opening the socket).
+//
+// BEADBOX_TAILSCALE=1 also listens on this machine's Tailscale address, so other
+// devices on the tailnet can open it at http://<tailscale address or name>:PORT.
+// Anyone who can reach that address can edit issues: it has no login of its own.
+// BEADBOX_TAILSCALE_IP gives the address when `tailscale ip -4` cannot.
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
@@ -23,6 +28,39 @@ const PORT = Number(process.env.PORT) || 4680
 const URL_ = `http://127.0.0.1:${PORT}`
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`])
 const args = new Set(process.argv.slice(2))
+
+function output(file: string, fileArgs: string[]): string {
+  const result = spawnSync(file, fileArgs, { encoding: "utf8", windowsHide: true, timeout: 10_000 })
+  return result.status === 0 ? result.stdout : ""
+}
+
+/** The Tailscale address and names to accept, when BEADBOX_TAILSCALE=1. */
+function tailnet(): { ip: string; names: string[] } | undefined {
+  if (process.env.BEADBOX_TAILSCALE !== "1") return undefined
+  const ip = (
+    process.env.BEADBOX_TAILSCALE_IP ||
+    output("tailscale", ["ip", "-4"]).split("\n")[0] ||
+    ""
+  ).trim()
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+    console.error(
+      "BEADBOX_TAILSCALE=1, but this machine has no Tailscale address yet. Run: tailscale up",
+    )
+    process.exit(1)
+  }
+  const names = [ip]
+  try {
+    // MagicDNS: accept the full name (server.tailnet.ts.net) and the short one (server).
+    const dns = String(
+      JSON.parse(output("tailscale", ["status", "--json"])).Self?.DNSName ?? "",
+    ).replace(/\.$/, "")
+    if (dns) names.push(dns.toLowerCase(), dns.split(".")[0].toLowerCase())
+  } catch {} // no names, the address still works
+  return { ip, names }
+}
+
+const TAILNET = tailnet()
+for (const name of TAILNET?.names ?? []) HOSTS.add(`${name}:${PORT}`)
 
 function build(): void {
   console.log("Building Beadbox (first run only, about a minute)...")
@@ -102,7 +140,10 @@ function stopSidecar(ws: Socket): boolean {
   ws.data.child = null
   if (!child?.pid || child.exitCode !== null) return false
   if (process.platform === "win32") {
-    spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true })
+    spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+      stdio: "ignore",
+      windowsHide: true,
+    })
   } else child.kill("SIGKILL")
   return true
 }
@@ -112,6 +153,31 @@ const sockets = new Set<Socket>()
 // --- The page side of the bridge ---
 
 function pageBridge(): void {
+  // Opened over a tailnet, the page is plain http on an address that is not this
+  // computer's, and browsers leave out crypto.randomUUID (Beadbox needs it for every
+  // request) and navigator.clipboard (its copy buttons). Fill both in.
+  if (typeof crypto.randomUUID !== "function") {
+    ;(crypto as unknown as { randomUUID: () => string }).randomUUID = () => {
+      const bytes = crypto.getRandomValues(new Uint8Array(16))
+      bytes[6] = (bytes[6] & 0x0f) | 0x40
+      bytes[8] = (bytes[8] & 0x3f) | 0x80
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+    }
+  }
+  if (!navigator.clipboard) {
+    const writeText = async (text: string) => {
+      const area = document.createElement("textarea")
+      area.value = text
+      area.style.cssText = "position:fixed;top:0;opacity:0"
+      document.body.append(area)
+      area.select()
+      const copied = document.execCommand("copy")
+      area.remove()
+      if (!copied) throw new Error("Copying is not available here")
+    }
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+  }
   type Data = string | { eof: true } | null
   const makeStream = () => {
     const queue: Data[] = []
@@ -181,70 +247,88 @@ function pageBridge(): void {
 async function indexHtml(): Promise<Response> {
   // Bun strips the types from pageBridge when it loads this file, so toString() is plain JavaScript.
   const html = await Bun.file(join(DIST, "index.html")).text()
-  return new Response(html.replace("<head>", `<head><script>(${pageBridge.toString()})()</script>`), {
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Frame-Options": "DENY",
+  return new Response(
+    html.replace("<head>", `<head><script>(${pageBridge.toString()})()</script>`),
+    {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Frame-Options": "DENY",
+      },
     },
-  })
+  )
 }
 
 if (args.has("--build") || !existsSync(join(DIST, "index.html"))) build()
 
+let listening = "127.0.0.1"
 try {
-  Bun.serve<{ child: ChildProcess | null }, never>({
-    hostname: "127.0.0.1",
-    port: PORT,
-    async fetch(req, server) {
-      if (!HOSTS.has(req.headers.get("host") ?? "")) return new Response("Forbidden", { status: 403 })
-      const { pathname } = new URL(req.url)
-      if (pathname === "/__bridge") {
-        const origin = req.headers.get("origin") ?? ""
-        if (!HOSTS.has(origin.replace(/^http:\/\//, ""))) return new Response("Forbidden", { status: 403 })
-        return server.upgrade(req, { data: { child: null } })
-          ? undefined
-          : new Response("Expected a WebSocket", { status: 400 })
-      }
-      const path = resolve(DIST, `.${decodeURIComponent(pathname)}`)
-      if (path.startsWith(DIST + sep)) {
-        const file = Bun.file(path)
-        if (await file.exists()) return new Response(file)
-        if (pathname.startsWith("/assets/")) return new Response("Not found", { status: 404 })
-      }
-      return indexHtml() // client-side routes
-    },
-    websocket: {
-      maxPayloadLength: 64 * 1024 * 1024, // attachments travel as base64
-      backpressureLimit: 128 * 1024 * 1024,
-      idleTimeout: 0,
-      open: (ws) => void sockets.add(ws),
-      close: (ws) => {
-        sockets.delete(ws)
-        stopSidecar(ws)
-      },
-      async message(ws, raw) {
-        const { id, op, data } = JSON.parse(String(raw))
-        const child = ws.data.child
-        const running = !!child?.pid && child.exitCode === null
-        try {
-          let result: unknown
-          if (op === "spawn") result = await startSidecar(ws)
-          else if (op === "kill") result = stopSidecar(ws)
-          else if (op === "status") result = { running }
-          else if (op === "write") {
-            if (!running) throw new Error("The sidecar is not running")
-            child.stdin?.write(data)
-            result = true
-          } else throw new Error(`Unknown bridge call: ${op}`)
-          ws.send(JSON.stringify({ id, result }))
-        } catch (error) {
-          ws.send(JSON.stringify({ id, error: error instanceof Error ? error.message : String(error) }))
+  for (const hostname of ["127.0.0.1", ...(TAILNET ? [TAILNET.ip] : [])]) {
+    listening = hostname
+    Bun.serve<{ child: ChildProcess | null }, never>({
+      hostname,
+      port: PORT,
+      async fetch(req, server) {
+        if (!HOSTS.has(req.headers.get("host") ?? ""))
+          return new Response("Forbidden", { status: 403 })
+        const { pathname } = new URL(req.url)
+        if (pathname === "/__bridge") {
+          const origin = req.headers.get("origin") ?? ""
+          if (!HOSTS.has(origin.replace(/^http:\/\//, "")))
+            return new Response("Forbidden", { status: 403 })
+          return server.upgrade(req, { data: { child: null } })
+            ? undefined
+            : new Response("Expected a WebSocket", { status: 400 })
         }
+        const path = resolve(DIST, `.${decodeURIComponent(pathname)}`)
+        if (path.startsWith(DIST + sep)) {
+          const file = Bun.file(path)
+          if (await file.exists()) return new Response(file)
+          if (pathname.startsWith("/assets/")) return new Response("Not found", { status: 404 })
+        }
+        return indexHtml() // client-side routes
       },
-    },
-  })
+      websocket: {
+        maxPayloadLength: 64 * 1024 * 1024, // attachments travel as base64
+        backpressureLimit: 128 * 1024 * 1024,
+        idleTimeout: 0,
+        open: (ws) => void sockets.add(ws),
+        close: (ws) => {
+          sockets.delete(ws)
+          stopSidecar(ws)
+        },
+        async message(ws, raw) {
+          const { id, op, data } = JSON.parse(String(raw))
+          const child = ws.data.child
+          const running = !!child?.pid && child.exitCode === null
+          try {
+            let result: unknown
+            if (op === "spawn") result = await startSidecar(ws)
+            else if (op === "kill") result = stopSidecar(ws)
+            else if (op === "status") result = { running }
+            else if (op === "write") {
+              if (!running) throw new Error("The sidecar is not running")
+              child.stdin?.write(data)
+              result = true
+            } else throw new Error(`Unknown bridge call: ${op}`)
+            ws.send(JSON.stringify({ id, result }))
+          } catch (error) {
+            ws.send(
+              JSON.stringify({ id, error: error instanceof Error ? error.message : String(error) }),
+            )
+          }
+        },
+      },
+    })
+  }
 } catch (error) {
+  if (listening !== "127.0.0.1") {
+    // Bun reports an address this machine does not have as "in use" too.
+    console.error(
+      `Cannot listen on the Tailscale address ${listening}:${PORT}. Is Tailscale up? (tailscale up)`,
+    )
+    process.exit(1)
+  }
   if ((error as { code?: string }).code !== "EADDRINUSE") throw error
   console.log(`Port ${PORT} is already in use; Beadbox is probably running. Opening ${URL_}`)
   openBrowser()
@@ -260,4 +344,5 @@ process.on("SIGTERM", stop)
 process.on("SIGHUP", stop)
 
 console.log(`Beadbox is running at ${URL_}\nKeep this window open. Close it to stop Beadbox.`)
+for (const name of TAILNET?.names ?? []) console.log(`On your tailnet: http://${name}:${PORT}`)
 openBrowser()
