@@ -761,7 +761,6 @@ function BeadsEpicsViewer() {
     epicCloseConfirm,
     setEpicCloseConfirm,
     handleBeadUpdate,
-    handleAddComment,
     handleDelete,
     handleBeadMove,
     canMoveEpic,
@@ -1131,7 +1130,6 @@ function BeadsEpicsViewer() {
                   bead={selectedBead}
                   onClose={handleCloseDetail}
                   onUpdate={handleBeadUpdate}
-                  onAddComment={handleAddComment}
                   onDelete={setDeleteConfirmId}
                   onBeadNavigate={handleBeadNavigate}
                   parentPath={parentPath}
@@ -1413,7 +1411,6 @@ function BeadsEpicsViewer() {
                   bead={selectedBead}
                   onClose={handleCloseDetail}
                   onUpdate={handleBeadUpdate}
-                  onAddComment={handleAddComment}
                   onDelete={setDeleteConfirmId}
                   onBeadNavigate={handleBeadNavigate}
                   parentPath={parentPath}

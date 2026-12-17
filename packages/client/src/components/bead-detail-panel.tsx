@@ -12,6 +12,7 @@ import {
 import posthog from "posthog-js"
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react"
 import { BeadAttachments } from "@/components/bead-attachments"
+import { BeadCommentBox } from "@/components/bead-comment-box"
 import { CommentsSection } from "@/components/bead-comments-section"
 import { BeadCustomFields } from "@/components/bead-custom-fields"
 import { safeCapture } from "@/lib/posthog-safe"
@@ -59,7 +60,6 @@ interface BeadDetailPanelProps {
   bead: Bead | null
   onClose: () => void
   onUpdate: (bead: Bead) => void
-  onAddComment: (beadId: string, comment: Comment) => void
   onDelete?: (beadId: string) => void
   onBeadNavigate?: (beadId: string) => void
   parentPath?: { id: string; title: string }[]
@@ -88,7 +88,6 @@ export const BeadDetailPanel = forwardRef<BeadDetailPanelHandle, BeadDetailPanel
       bead,
       onClose,
       onUpdate,
-      onAddComment,
       onDelete,
       onBeadNavigate,
       parentPath = [],
@@ -723,6 +722,8 @@ export const BeadDetailPanel = forwardRef<BeadDetailPanelHandle, BeadDetailPanel
                     onNavigate={onBeadNavigate}
                     isMobile={isMobile}
                   />
+
+                  <BeadCommentBox key={bead.id} onSubmit={mutations.handleAddComment} />
 
                   <CommentsSection
                     commentsCount={bead.comments.length}

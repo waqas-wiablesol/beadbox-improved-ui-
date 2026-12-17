@@ -7,7 +7,7 @@ import type { PendingArchives } from "@/lib/pending-archive"
 import { toastError } from "@/lib/notifications"
 import { safeCapture } from "@/lib/posthog-safe"
 import { rpc } from "@/lib/rpc"
-import type { Bead, BeadPriority, BeadStatus, Comment, Epic, Workspace } from "@/lib/types"
+import type { Bead, BeadPriority, BeadStatus, Epic, Workspace } from "@/lib/types"
 
 // kkrpc bindings — same names as the legacy actions/beads.ts exports so the
 // home-page port can call them with zero edit-site changes.
@@ -20,8 +20,6 @@ const updateBeadParent = (...args: Parameters<typeof rpc.beads.updateBeadParent>
   rpc.beads.updateBeadParent(...args)
 const updateBeadType = (...args: Parameters<typeof rpc.beads.updateBeadType>) =>
   rpc.beads.updateBeadType(...args)
-const addCommentAction = (...args: Parameters<typeof rpc.beads.addComment>) =>
-  rpc.beads.addComment(...args)
 const deleteBead = (...args: Parameters<typeof rpc.beads.deleteBead>) =>
   rpc.beads.deleteBead(...args)
 const archiveBead = (...args: Parameters<typeof rpc.beads.archiveBead>) =>
@@ -60,7 +58,6 @@ export function useBeadActions(opts: UseBeadActionsOpts) {
     epics,
     setEpics,
     currentWorkspace,
-    selectedBead,
     loadEpics,
     handleCloseDetail,
     treeContainerRef,
@@ -175,34 +172,6 @@ export function useBeadActions(opts: UseBeadActionsOpts) {
     ) {
       void loadEpics()
     }
-  }
-
-  const handleAddComment = (beadId: string, comment: Comment) => {
-    const issueType = selectedBead?.type ?? "unknown"
-    const commentLength = comment.content.length
-    // Optimistic update for instant feedback
-    updateBeadInEpics(beadId, (bead) => ({
-      ...bead,
-      comments: [...bead.comments, comment],
-    }))
-    // Server update
-    startTransition(async () => {
-      const result = await trackedAction("addComment", () =>
-        addCommentAction(beadId, comment.content, currentWorkspace?.databasePath),
-      )
-      if (!result.success) {
-        console.error("Failed to add comment:", result.error)
-      }
-      if (getAnalyticsEnabled()) {
-        safeCapture("app_issue_comment_added", {
-          issue_type: issueType,
-          comment_length: commentLength,
-          success: result.success,
-        })
-      }
-      // Always reload to ensure consistency
-      loadEpics()
-    })
   }
 
   const handleDelete = useCallback(
@@ -536,7 +505,6 @@ export function useBeadActions(opts: UseBeadActionsOpts) {
     updateBeadInEpics,
     handlePriorityChange,
     handleBeadUpdate,
-    handleAddComment,
     handleDelete,
     handleBeadMove,
     canMoveEpic,

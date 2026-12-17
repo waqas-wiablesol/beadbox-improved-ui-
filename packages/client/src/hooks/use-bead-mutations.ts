@@ -32,6 +32,10 @@ const updateBeadDesign = (...args: Parameters<typeof rpc.beads.updateBeadDesign>
   rpc.beads.updateBeadDesign(...args)
 const updateBeadTextField = (...args: Parameters<typeof rpc.beads.updateBeadTextField>) =>
   rpc.beads.updateBeadTextField(...args)
+const addCommentAction = (...args: Parameters<typeof rpc.beads.addComment>) =>
+  rpc.beads.addComment(...args)
+const getBeadDetail = (...args: Parameters<typeof rpc.epics.getBeadDetail>) =>
+  rpc.epics.getBeadDetail(...args)
 const deleteCommentAction = (...args: Parameters<typeof rpc.beads.deleteCommentAction>) =>
   rpc.beads.deleteCommentAction(...args)
 const removeLabelAction = (...args: Parameters<typeof rpc.beads.removeLabelAction>) =>
@@ -648,6 +652,37 @@ export function useBeadMutations({ bead, dbPath, onUpdate }: UseBeadMutationsOpt
   // ---------------------------------------------------------------------------
   // Comments
   // ---------------------------------------------------------------------------
+  const handleAddComment = useCallback(
+    async (text: string): Promise<boolean> => {
+      if (!bead) return false
+      const result = await trackedAction("addComment", () =>
+        addCommentAction(bead.id, text, dbPath),
+      )
+      if (getAnalyticsEnabled()) {
+        safeCapture("app_issue_comment_added", {
+          issue_type: bead.type,
+          comment_length: text.length,
+          success: result.success,
+        })
+      }
+      if (!result.success) {
+        toastError("Failed to add comment", { description: result.error })
+        return false
+      }
+      captureDetailPanelAction("comment", bead.type)
+      // bd decides the author and time; read them back. If that read fails,
+      // show the comment as written until the next refresh.
+      const fresh = await getBeadDetail(bead.id, dbPath, true).catch(() => null)
+      const comments = fresh?.comments ?? [
+        ...bead.comments,
+        { id: `new-${Date.now()}`, author: "you", content: text, timestamp: new Date() },
+      ]
+      onUpdate({ ...bead, comments, updatedAt: new Date() })
+      return true
+    },
+    [bead, dbPath, onUpdate],
+  )
+
   const handleDeleteComment = useCallback(
     async (commentId: string) => {
       if (!bead || !dbPath) return
@@ -704,6 +739,7 @@ export function useBeadMutations({ bead, dbPath, onUpdate }: UseBeadMutationsOpt
     handleRemoveLabel,
     handleAddBlocker,
     handleRemoveDependency,
+    handleAddComment,
     handleDeleteComment,
   }
 }

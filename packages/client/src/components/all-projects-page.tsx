@@ -35,7 +35,6 @@ import {
 import { FilterBar } from "./filter-bar"
 import { NewIssueButton } from "./new-issue-button"
 import { MultiSelectFilter } from "./multi-select-filter"
-import { Textarea } from "./ui/textarea"
 import { Button } from "./ui/button"
 
 const REFRESH_MS = 5_000
@@ -454,9 +453,6 @@ function ProjectDetail({
   const [bead, setBead] = useState<Bead | null>(null)
   const [error, setError] = useState<string>()
   const [revision, setRevision] = useState(0)
-  const [comment, setComment] = useState("")
-  const [saving, setSaving] = useState(false)
-  const [commentError, setCommentError] = useState<string>()
   const [catalog, setCatalog] = useState({
     statuses: ["open", "in_progress", "closed"],
     types: [] as string[],
@@ -555,7 +551,6 @@ function ProjectDetail({
             setBead(next)
             updated()
           }}
-          onAddComment={updated}
           onDelete={() => {
             onClose()
             onRefresh()
@@ -563,45 +558,6 @@ function ProjectDetail({
           onBeadNavigate={onNavigate}
         />
       </div>
-      <form
-        className="space-y-2 border-t p-3"
-        onSubmit={async (event) => {
-          event.preventDefault()
-          if (saving || !comment.trim()) return
-          setSaving(true)
-          try {
-            const result = await rpc.beads.addComment(
-              row.bead.id,
-              comment.trim(),
-              row.workspace.databasePath,
-            )
-            if (!result.success) throw new Error(result.error ?? "Comment could not be saved")
-            setComment("")
-            setCommentError(undefined)
-            updated()
-          } catch (err) {
-            setCommentError(String(err))
-          } finally {
-            setSaving(false)
-          }
-        }}
-      >
-        <Textarea
-          aria-label="Comment"
-          placeholder="Add comment…"
-          value={comment}
-          onChange={(e) => setComment(e.target.value)}
-          disabled={saving}
-        />
-        {commentError && (
-          <p role="alert" className="text-sm text-destructive">
-            {commentError}
-          </p>
-        )}
-        <Button type="submit" disabled={saving || !comment.trim() || !bead}>
-          {saving ? "Saving…" : "Add comment"}
-        </Button>
-      </form>
     </div>
   )
 }

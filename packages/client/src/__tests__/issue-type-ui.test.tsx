@@ -31,7 +31,7 @@ describe("issue type display", () => {
       id: "bb-2", type: "decision", title: "Choose transport", description: "",
       status: "open", priority: "medium", assignee: "", comments: [],
     }
-    render(<BeadDetailPanel bead={bead} onClose={() => {}} onUpdate={() => {}} onAddComment={() => {}} availableTypes={["task", "decision"]} typeCatalogReady={false} />)
+    render(<BeadDetailPanel bead={bead} onClose={() => {}} onUpdate={() => {}} availableTypes={["task", "decision"]} typeCatalogReady={false} />)
     const typeButton = screen.getByRole("button", { name: "decision" }) as HTMLButtonElement
     expect(typeButton.disabled).toBe(true)
   })
